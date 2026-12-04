@@ -15,7 +15,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-OPS = set('''project_get node_create node_update node_update_batch resource_create resource_update resource_import resource_bind image_generate image_status image_inspect image_bind video_generate task_get task_cancel task_retry context_select chapter_prepare video_transition result_select import_estimate text_import novel_import episode_inspect episode_import import_get import_cancel import_resume import_select_chapters director_start director_retry director_resume director_get director_cancel generation_start export_start export_get image_models library_list library_manage canvas_edit media_edit video_configure media_preview generation_list queue_cancel generation_cancel_node import_steps import_budget import_retry_speech canvas_history canvas_restore story_reparse review_acknowledge'''.split())
+OPERATION = re.compile(r'[a-z][a-z0-9_]*')
+
+
+def is_business_operation(operation):
+    return isinstance(operation, str) and OPERATION.fullmatch(operation) is not None and operation != 'workspace_action'
+
 ID = re.compile(r'^[a-zA-Z0-9-]{1,80}$')
 TURN = re.compile(r'^[a-zA-Z0-9_-]{1,128}$')
 
@@ -224,7 +229,7 @@ class Client:
         result = self.call('/api/subscriber/automated-director/capabilities', grant)
         if not isinstance(result, dict) or result.get('clientId') != grant['clientId'] or result.get('channel') != grant['channel'] or result.get('projectId') != grant['projectId'] or not isinstance(result.get('tools'), list):
             raise Failure('INVALID_CAPABILITIES', '服务能力与当前授权不匹配')
-        result['tools'] = [tool for tool in result['tools'] if isinstance(tool, dict) and tool.get('operation') in OPS and isinstance(tool.get('inputSchema'), dict) and tool['inputSchema'].get('type') == 'object']
+        result['tools'] = [tool for tool in result['tools'] if isinstance(tool, dict) and is_business_operation(tool.get('operation')) and isinstance(tool.get('inputSchema'), dict) and tool['inputSchema'].get('type') == 'object']
         return result
 
     def context(self, conversation):
@@ -276,7 +281,7 @@ class Client:
         return result | {'editorUrl': self.editor(result.get('project', {}).get('id') or project)}
 
     def execute(self, operation, args, conversation, turn):
-        if operation not in OPS or not isinstance(args, dict):
+        if not is_business_operation(operation) or not isinstance(args, dict):
             raise Failure('INVALID_ARGUMENTS', '业务参数无效')
         grant = self.conversation_grant(conversation)
         if args.get('projectId', grant['projectId']) != grant['projectId'] or set(args) & {'userId', 'clientId', 'channel', 'conversationId', 'userTurnId', 'billing', 'token', 'url'}:
